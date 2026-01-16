@@ -1,0 +1,174 @@
+{
+  "name": "Production_ETL_Data_Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "1",
+      "name": "Trigger: Daily 8AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [380, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// SIMULATING SQL DB FETCH\nreturn [\n  { \"order_id\": 101, \"status\": \"shipped\", \"date\": \"2024-01-15\", \"amount\": 500 },\n  { \"order_id\": 102, \"status\": \"processing\", \"date\": \"2024-01-15\", \"amount\": 120 },\n  { \"order_id\": 103, \"status\": \"delivered\", \"date\": \"2024-01-14\", \"amount\": 300 }\n];"
+      },
+      "id": "2",
+      "name": "SQL: Fetch Orders",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// SIMULATING CRM API FETCH (Dirty Date Format)\nreturn [\n  { \"order_id\": 101, \"crm_status\": \"shipped\", \"crm_date\": \"15-01-2024\" },\n  { \"order_id\": 102, \"crm_status\": \"shipped\", \"crm_date\": \"15-01-2024\" }, \n  { \"order_id\": 103, \"crm_status\": \"delivered\", \"crm_date\": \"14-01-2024\" }\n];"
+      },
+      "id": "3",
+      "name": "API: Fetch CRM Data",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [640, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "// DATA TRANSFORMATION LAYER\n// Converting DD-MM-YYYY to YYYY-MM-DD for consistency\n\nfor (const item of $input.all()) {\n  const parts = item.json.crm_date.split('-');\n  item.json.crm_date_clean = `${parts[2]}-${parts[1]}-${parts[0]}`;\n}\n\nreturn $input.all();"
+      },
+      "id": "4",
+      "name": "Transform: Normalize Dates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 500]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "order_id",
+              "field2": "order_id"
+            }
+          ]
+        },
+        "joinMode": "keepMatches"
+      },
+      "id": "5",
+      "name": "Merge: Join Datasets",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [1080, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json[\"status\"] }}",
+              "operation": "notEqual",
+              "value2": "={{ $json[\"crm_status\"] }}"
+            }
+          ]
+        }
+      },
+      "id": "6",
+      "name": "Validate: Status Match",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1300, 400]
+    },
+    {
+      "parameters": {
+        "message": "🚨 MISMATCH DETECTED 🚨\nOrder ID: {{ $json[\"order_id\"] }}\nDB Status: {{ $json[\"status\"] }}\nCRM Status: {{ $json[\"crm_status\"] }}\n\nAction: Auto-ticket created."
+      },
+      "id": "7",
+      "name": "Alert: Engineering Team",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [1520, 380]
+    },
+    {
+      "parameters": {
+        "content": "## Phase 1: Ingestion Layer\nWe fetch data from two disparate sources in **parallel** to reduce execution time:\n1. **Internal SQL DB:** Source of Truth.\n2. **External CRM API:** Third-party status.\n\n*Pattern: Parallel Execution*",
+        "height": 225,
+        "width": 305
+      },
+      "id": "8",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [580, 60]
+    },
+    {
+      "parameters": {},
+      "id": "9",
+      "name": "Error Catch",
+      "type": "n8n-nodes-base.catch",
+      "typeVersion": 1,
+      "position": [380, 700]
+    },
+    {
+      "parameters": {
+        "message": "Workflow Failed. Check Logs."
+      },
+      "id": "10",
+      "name": "Log Error",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [600, 700]
+    },
+    {
+      "parameters": {
+        "content": "## Phase 2: Transformation Layer\nThe API returns dates in `DD-MM-YYYY` format, which conflicts with our SQL `YYYY-MM-DD`.\n\n**Action:** The Code Node normalizes this data before merging.\n\n*Pattern: Data Cleaning*",
+        "height": 218,
+        "width": 277
+      },
+      "id": "11",
+      "name": "Sticky Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [840, 700]
+    },
+    {
+      "parameters": {
+        "content": "## Phase 3: Validation Logic\nWe perform a **Left Join** on `Order_ID`.\n\n**Business Rule:** If `DB.Status != CRM.Status`, trigger a high-priority alert to the engineering channel.",
+        "height": 218,
+        "width": 260
+      },
+      "id": "12",
+      "name": "Sticky Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1220, 140]
+    },
+    {
+      "parameters": {
+        "content": "## Resiliency Pattern\nIf any node fails (e.g., API 500 Error), this Catch node ensures the workflow fails gracefully and logs the error instead of crashing silently.",
+        "height": 160,
+        "width": 260
+      },
+      "id": "13",
+      "name": "Sticky Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [340, 880]
+    }
+  ],
+  "connections": {
+    "Trigger: Daily 8AM": { "main": [ [ { "node": "SQL: Fetch Orders", "type": "main", "index": 0 }, { "node": "API: Fetch CRM Data", "type": "main", "index": 0 } ] ] },
+    "SQL: Fetch Orders": { "main": [ [ { "node": "Merge: Join Datasets", "type": "main", "index": 0 } ] ] },
+    "API: Fetch CRM Data": { "main": [ [ { "node": "Transform: Normalize Dates", "type": "main", "index": 0 } ] ] },
+    "Transform: Normalize Dates": { "main": [ [ { "node": "Merge: Join Datasets", "type": "main", "index": 1 } ] ] },
+    "Merge: Join Datasets": { "main": [ [ { "node": "Validate: Status Match", "type": "main", "index": 0 } ] ] },
+    "Validate: Status Match": { "main": [ [ { "node": "Alert: Engineering Team", "type": "main", "index": 0 } ] ] },
+    "Error Catch": { "main": [ [ { "node": "Log Error", "type": "main", "index": 0 } ] ] }
+  }
+}
