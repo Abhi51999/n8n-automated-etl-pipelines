@@ -87,7 +87,7 @@
     },
     {
       "parameters": {
-        "message": "🚨 MISMATCH DETECTED 🚨\nOrder ID: {{ $json[\"order_id\"] }}\nDB Status: {{ $json[\"status\"] }}\nCRM Status: {{ $json[\"crm_status\"] }}\n\nAction: Auto-ticket created."
+        "message": " MISMATCH DETECTED \nOrder ID: {{ $json[\"order_id\"] }}\nDB Status: {{ $json[\"status\"] }}\nCRM Status: {{ $json[\"crm_status\"] }}\n\nAction: Auto-ticket created."
       },
       "id": "7",
       "name": "Alert: Engineering Team",
